@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gym Log</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#1f5fd6">
+<style>
+:root{color-scheme:light;--bg:#eef0f3;--card:#fff;--ink:#17191d;--mute:#5d6470;--line:#d5d9e0;--acc:#1f5fd6;--on:#fff;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#121418;--card:#1c2027;--ink:#eef0f3;--mute:#a1a8b4;--line:#333945;--acc:#7aa5ff;--on:#0d1a36}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#121418;--card:#1c2027;--ink:#eef0f3;--mute:#a1a8b4;--line:#333945;--acc:#7aa5ff;--on:#0d1a36}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+h1{font-size:1.8rem;margin:.2rem 0 .8rem}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem;min-width:0;width:100%}
+button{cursor:pointer}
+.go{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.5}
+.row{display:flex;gap:.5rem;margin-top:.5rem}
+.row label{flex:1;font-size:.8rem;color:var(--mute)}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.9rem;margin-top:.8rem}
+h2{font-size:1.1rem;margin:0}
+.big{font-size:1.7rem;font-weight:700;color:var(--acc)}
+.m{color:var(--mute);font-size:.85rem}
+svg{width:100%;height:60px;margin-top:.4rem}
+.link{width:auto;border:0;background:none;color:var(--mute);padding:.3rem 0;text-decoration:underline;font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Gym Log</h1>
+<select id="day" aria-label="Workout day"></select>
+<div class="row"><input id="name" placeholder="New exercise, e.g. Leg press" aria-label="New exercise"><button class="go" id="add" style="width:auto" disabled>Add</button></div>
+<p class="m" id="status">Loading your log…</p>
+<div id="list"></div>
+<section><button id="backup">Download backup</button><div class="row"><label>Restore from a backup file<input type="file" id="restore" accept=".json"></label></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const days=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+let items={},ready=false,open={};
+days.forEach(d=>$("day").add(new Option(d,d)));
+$("day").value=days[(new Date().getDay()+6)%7];
+$("day").onchange=render;
+
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
+function local(){try{localStorage.setItem("gymlog",JSON.stringify(items))}catch(e){$("status").textContent="Could not save on this device."}}
+function save(){render();$("status").textContent="Saved on this phone.";local()}
+function chart(logs){
+  const v=logs.map(l=>l.w),min=Math.min(...v),span=Math.max(...v)-min||1;
+  const pts=v.map((w,i)=>(5+i*290/(v.length-1))+","+(52-(w-min)/span*44)).join(" ");
+  const s=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  s.setAttribute("viewBox","0 0 300 60");s.setAttribute("preserveAspectRatio","none");
+  s.innerHTML='<polyline fill="none" stroke="var(--acc)" stroke-width="3" points="'+pts+'"/>';
+  return s;
+}
+function field(row,label,value,step){
+  const l=el("label",label),i=el("input");
+  i.type="number";i.min="0";i.step=step;i.inputMode="decimal";i.value=value;
+  l.append(i);row.append(l);return i;
+}
+function card(id,x){
+  const s=el("section"),logs=x.logs,last=logs[logs.length-1];
+  s.append(el("h2",x.name));
+  if(last){
+    s.append(el("div",last.w+" kg × "+last.r+" reps","big"),el("div","Last time: "+last.d+", "+last.s+" sets","m"));
+    if(logs.length>1){
+      const diff=+(last.w-logs[0].w).toFixed(2),best=Math.max(...logs.map(l=>l.w));
+      s.append(chart(logs),el("div","Since you started: "+(diff>0?"+":"")+diff+" kg. Best: "+best+" kg","m"));
+    }
+  } else s.append(el("div","Nothing logged yet","m"));
+  const row=el("div",null,"row");
+  const w=field(row,"Weight (kg)",last?last.w:"","0.25"),r=field(row,"Reps",last?last.r:"","1"),n=field(row,"Sets",last?last.s:3,"1");
+  const b=el("button","Log it","go");b.style.marginTop=".5rem";
+  b.onclick=()=>{
+    if(w.value===""||!(+r.value>0)||!(+n.value>0)){$("status").textContent="Fill weight, reps and sets first.";w.focus();return}
+    x.logs.push({d:today(),w:+w.value,r:+r.value,s:+n.value});
+    x.logs=x.logs.slice(-300);save(id);
+  };
+  s.append(row,b);
+  const h=el("button",open[id]?"Hide history":"History","link");
+  h.onclick=()=>{open[id]=!open[id];render()};
+  s.append(h);
+  if(open[id]){
+    logs.slice().reverse().forEach(l=>s.append(el("div",l.d+": "+l.w+" kg, "+l.r+" reps, "+l.s+" sets","m")));
+    if(last){const u=el("button","Undo last entry","link");u.onclick=()=>{x.logs.pop();save(id)};s.append(u,el("br"))}
+    const del=el("button","Delete exercise","link");
+    del.onclick=()=>{if(del.dataset.sure){delete items[id];save(id)}else{del.dataset.sure=1;del.textContent="Tap again to delete"}};
+    s.append(del);
+  }
+  return s;
+}
+function render(){
+  const list=$("list");list.textContent="";
+  if(!ready)return;
+  const ids=Object.keys(items).filter(i=>items[i].day===$("day").value).sort();
+  ids.forEach(i=>list.append(card(i,items[i])));
+  if(!ids.length)list.append(el("p","No exercises for this day yet. Add one above.","m"));
+}
+function start(msg){ready=true;$("add").disabled=false;$("status").textContent=msg;render()}
+$("add").onclick=()=>{
+  const name=$("name").value.trim();if(!name)return;
+  const id="e"+Date.now();
+  items[id]={name,day:$("day").value,logs:[]};
+  $("name").value="";save(id);
+};
+try{items=JSON.parse(localStorage.getItem("gymlog"))||{};start("Saved on this phone.")}
+catch(e){$("status").textContent="Could not read your saved log. Nothing was changed."}
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+$("backup").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:"application/json"}));
+  a.download="gym-backup-"+today()+".json";a.click();
+};
+$("restore").onchange=async e=>{
+  try{
+    const data=JSON.parse(await e.target.files[0].text());
+    if(!Object.values(data).every(x=>x&&typeof x.name==="string"&&Array.isArray(x.logs)))throw 0;
+    Object.assign(items,data);local();start("Backup restored.");
+  }catch(err){$("status").textContent="That file is not a Gym Log backup."}
+  e.target.value="";
+};
+</script>
+</body>
+</html>
